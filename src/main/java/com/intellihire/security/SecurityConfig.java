@@ -43,10 +43,10 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/**").permitAll()
-                .requestMatchers("/api/resumes/**").authenticated()
-                .anyRequest().authenticated()
-            )
+            	    .requestMatchers("/api/auth/**", "/error").permitAll()
+            	    .requestMatchers("/api/resumes/**").authenticated()
+            	    .anyRequest().authenticated()
+            	)
             .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 

@@ -1,5 +1,6 @@
 package com.intellihire.service;
 
+import com.intellihire.dto.JobMatchResponse;
 import com.intellihire.dto.ParsedResumeDTO;
 import com.intellihire.model.CandidateProfile;
 import com.intellihire.repository.CandidateProfileRepository;
@@ -34,11 +35,25 @@ public class ResumeService {
     public String extractTextFromPdf(MultipartFile file) throws IOException {
         try (PDDocument document = Loader.loadPDF(file.getBytes())) {
             PDFTextStripper textStripper = new PDFTextStripper();
+            textStripper.setSortByPosition(true);
             return textStripper.getText(document);
         }
     }
 
     public CandidateProfile uploadAndExtractResume(MultipartFile file, String name, String email) throws IOException {
+        // 1. Extract plain text with Apache PDFBox
+        String extractedText = extractTextFromPdf(file);
+        if (extractedText == null || extractedText.trim().length() < 100) {
+            throw new IllegalArgumentException("Could not extract readable text from this PDF. Please upload a text-based PDF resume.");
+        }
+
+        System.out.println("EXTRACTED PDF TEXT LENGTH: " + extractedText.trim().length());
+        System.out.println("EXTRACTED PDF PREVIEW: " + extractedText.trim().substring(0, Math.min(300, extractedText.trim().length())));
+
+        // 2. Parse text into structured fields via Groq AI
+        ParsedResumeDTO parsedData = aiService.parseResumeWithGemini(extractedText);
+
+        // 3. Save file to disk
         Path uploadPath = Paths.get(uploadDir);
         if (!Files.exists(uploadPath)) {
             Files.createDirectories(uploadPath);
@@ -46,16 +61,9 @@ public class ResumeService {
 
         String uniqueFileName = System.currentTimeMillis() + "_" + file.getOriginalFilename();
         Path targetPath = uploadPath.resolve(uniqueFileName);
-
         Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
 
-        // 1. Extract plain text with Apache PDFBox
-        String extractedText = extractTextFromPdf(file);
-
-        // 2. Parse text into structured fields via Gemini AI
-        ParsedResumeDTO parsedData = aiService.parseResumeWithGemini(extractedText);
-
-        // 3. Save profile with AI-extracted fields
+        // 4. Save profile with AI-extracted fields
         CandidateProfile profile = new CandidateProfile();
         profile.setCandidateName(name);
         profile.setCandidateEmail(email);
@@ -66,11 +74,13 @@ public class ResumeService {
 
         if (parsedData.getSkills() != null && !parsedData.getSkills().isEmpty()) {
             profile.setExtractedSkills(String.join(", ", parsedData.getSkills()));
+        } else {
+            profile.setExtractedSkills("");
         }
 
         return candidateProfileRepository.save(profile);
     }
-    
+
     public List<CandidateProfile> getAllCandidates() {
         return candidateProfileRepository.findAll();
     }
@@ -78,7 +88,8 @@ public class ResumeService {
     public List<CandidateProfile> searchCandidates(String skill, Integer minExp) {
         return candidateProfileRepository.searchCandidates(skill, minExp);
     }
-    public com.intellihire.dto.JobMatchResponse matchJobDescription(Long candidateId, String jobDescription) {
+
+    public JobMatchResponse matchJobDescription(Long candidateId, String jobDescription) {
         CandidateProfile profile = candidateProfileRepository.findById(candidateId)
                 .orElseThrow(() -> new RuntimeException("Candidate not found with id: " + candidateId));
 
